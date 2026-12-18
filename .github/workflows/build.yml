@@ -16,22 +16,29 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Unpack source zip
+      - name: Find and unpack the QSGEvent source zip
         run: |
           set -e
-          ZIP=$(find . -maxdepth 2 -type f -iname '*.zip' -not -path './.git/*' | head -n 1)
+          # Only a zip whose pom.xml has <artifactId>qsg-event</artifactId> is accepted.
+          # Every other zip in the repository is ignored.
+          ZIP=""
+          while IFS= read -r -d '' z; do
+            while IFS= read -r entry; do
+              if unzip -p "$z" "$entry" 2>/dev/null | grep -q '<artifactId>qsg-event</artifactId>'; then
+                ZIP="$z"
+                break 2
+              fi
+            done < <(unzip -Z1 "$z" 2>/dev/null | grep -E '(^|/)pom\.xml$' || true)
+          done < <(find . -maxdepth 3 -type f -iname '*.zip' -not -path './.git/*' -print0)
+
           if [ -z "$ZIP" ]; then
-            echo "::error::Repository has no .zip file with the plugin source"
+            echo "::error::No zip with the QSGEvent plugin source (artifactId qsg-event) found in the repository"
             exit 1
           fi
           echo "Using $ZIP"
           rm -rf _src && mkdir _src
           unzip -q "$ZIP" -d _src
-          POM=$(find _src -name pom.xml | head -n 1)
-          if [ -z "$POM" ]; then
-            echo "::error::pom.xml not found inside $ZIP"
-            exit 1
-          fi
+          POM=$(grep -rl --include=pom.xml '<artifactId>qsg-event</artifactId>' _src | head -n 1)
           echo "PROJECT_DIR=$(dirname "$POM")" >> "$GITHUB_ENV"
 
       - name: Set up JDK 21
